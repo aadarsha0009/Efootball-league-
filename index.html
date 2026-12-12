@@ -1,11 +1,11 @@
-<!D7OCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Newton's Football League — Season 01</title>
 <meta name="description" content="The official home of Newton's Football League — Season 01. Fixtures, results, standings and the race for the Golden Boot.">
-<lnk rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Instrument+Serif:ital@0;1&family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
 <style>
@@ -82,9 +82,6 @@ img,svg{display:block;max-width:100%}
 .nav-links a:hover{color:var(--ink);background:var(--bg-3)}
 .nav-links a.active{color:var(--ink)}
 .nav-links a.active::after{content:'';position:absolute;bottom:-1px;left:14px;right:14px;height:1px;background:var(--gold);}
-.nav-admin{padding:8px 16px;font-size:10px;font-weight:600;letter-spacing:.2em;text-transform:uppercase;border:1px solid var(--line-2);color:var(--ink-2);transition:all .2s var(--ease);}
-.nav-admin:hover{border-color:var(--gold);color:var(--gold)}
-.nav-admin.is-admin{border-color:var(--gold);color:var(--gold);background:rgba(201,168,74,.06)}
 @media(max-width:1100px){.nav-links a{padding:10px 10px;font-size:10px}}
 @media(max-width:820px){
   .nav-links{display:none;position:absolute;top:72px;left:0;right:0;background:var(--bg-2);border-bottom:1px solid var(--line-2);flex-direction:column;padding:8px;gap:2px;}
@@ -439,7 +436,7 @@ footer{border-top:1px solid var(--line);background:var(--bg);padding:64px 0 40px
       <a href="#about" data-route="about">About</a>
     </nav>
     <div style="display:flex;align-items:center;gap:4px">
-      <button class="nav-admin" id="navAdmin">Admin</button>
+      <!-- NO ADMIN BUTTON HERE ANYMORE -->
       <button class="menu-toggle" id="menuToggle" aria-label="Menu">
         <span></span><span></span><span></span>
       </button>
@@ -718,8 +715,7 @@ footer{border-top:1px solid var(--line);background:var(--bg);padding:64px 0 40px
       </div>
       <div class="footer-col">
         <h5>Administration</h5>
-        <a href="#admin">Admin Console</a>
-        <a href="#admin">Record a Result</a>
+        <!-- REMOVED ADMIN LINK -->
         <a href="#about">Rules &amp; Format</a>
       </div>
     </div>
@@ -748,9 +744,9 @@ let state = {
 };
 let sessionAdmin = false;
 let adminSelectedMD = 1;
-let ghOwner = localStorage.getItem('gh_owner') || '';
-let ghRepo = localStorage.getItem('gh_repo') || '';
-let ghToken = sessionStorage.getItem('gh_token') || ''; // Cleared on tab close
+let ghOwner = 'aadarsha0009'; // LOCKED TO YOU
+let ghRepo = 'Efootball-league-'; // LOCKED TO YOUR REPO
+let ghToken = sessionStorage.getItem('gh_token') || '';
 
 // ================================================================
 // FIXTURE GENERATOR (Double Round-Robin)
@@ -809,8 +805,8 @@ async function loadData(){
 }
 
 async function saveToGitHub(){
-  if (!ghOwner || !ghRepo || !ghToken) {
-    showToast('Error', 'GitHub credentials missing.');
+  if (!ghToken) {
+    showToast('Error', 'GitHub token missing.');
     return;
   }
 
@@ -818,7 +814,6 @@ async function saveToGitHub(){
   if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = 'Saving...'; }
 
   try {
-    // 1. Get current file SHA
     let sha = null;
     const getRes = await fetch(`https://api.github.com/repos/${ghOwner}/${ghRepo}/contents/${DATA_FILE}`, {
       headers: { 'Authorization': `token ${ghToken}`, 'Accept': 'application/vnd.github.v3+json' }
@@ -831,7 +826,6 @@ async function saveToGitHub(){
       throw new Error('Failed to fetch file status from GitHub.');
     }
 
-    // 2. Upload new data
     const jsonStr = JSON.stringify({ matchdays: state.matchdays }, null, 2);
     const content = btoa(unescape(encodeURIComponent(jsonStr)));
 
@@ -1261,21 +1255,16 @@ function renderAdmin(){
     lede.innerHTML = 'Administrator access only. <em>All other visitors have read-only access.</em>';
     el.innerHTML = `
       <div class="admin-panel" style="max-width:480px">
-        <div class="admin-panel__head"><h3>Connect to GitHub</h3></div>
+        <div class="admin-panel__head"><h3>Secure Administrator Login</h3></div>
         <div style="padding:32px">
           <p style="color:var(--muted);font-size:13px;margin-bottom:24px;line-height:1.7">
-            Enter your GitHub details to manage the league. You can generate a token in GitHub Settings > Developer Settings > Fine-grained tokens. Give it <strong>Read and write</strong> access to Contents for this repo.
+            This system is locked to the owner. Enter your GitHub Personal Access Token.
           </p>
-          <label style="display:block;font-size:10px;letter-spacing:.2em;text-transform:uppercase;color:var(--muted);margin-bottom:8px">GitHub Username</label>
-          <input id="ghOwnerInput" type="text" class="admin-input" style="margin-bottom:16px" value="${esc(ghOwner)}" placeholder="e.g. johndoe">
-          
-          <label style="display:block;font-size:10px;letter-spacing:.2em;text-transform:uppercase;color:var(--muted);margin-bottom:8px">Repository Name</label>
-          <input id="ghRepoInput" type="text" class="admin-input" style="margin-bottom:16px" value="${esc(ghRepo)}" placeholder="e.g. newton-league">
           
           <label style="display:block;font-size:10px;letter-spacing:.2em;text-transform:uppercase;color:var(--muted);margin-bottom:8px">Personal Access Token</label>
-          <input id="ghTokenInput" type="password" class="admin-input" style="margin-bottom:24px" value="${esc(ghToken)}" placeholder="github_pat_...">
+          <input id="ghTokenInput" type="password" class="admin-input" style="margin-bottom:24px" placeholder="github_pat_..." autocomplete="off">
           
-          <button class="admin-btn" onclick="connectGitHub()">Connect & Sign In</button>
+          <button class="admin-btn" onclick="connectGitHub()">Verify & Sign In</button>
         </div>
       </div>`;
     return;
@@ -1358,34 +1347,59 @@ function adminGoalRowHTML(f, g, i){
 // ================================================================
 // ADMIN ACTIONS
 // ================================================================
-function connectGitHub(){
-  const o = document.getElementById('ghOwnerInput').value.trim();
-  const r = document.getElementById('ghRepoInput').value.trim();
+async function connectGitHub(){
   const t = document.getElementById('ghTokenInput').value.trim();
   
-  if (!o || !r || !t) { showToast('Error', 'All fields are required.'); return; }
+  if (!t) { showToast('Error', 'Token is required.'); return; }
+
+  const btn = document.querySelector('button[onclick="connectGitHub()"]');
+  const originalText = btn.textContent;
+  btn.textContent = 'Verifying...';
+  btn.disabled = true;
   
-  ghOwner = o;
-  ghRepo = r;
+  try {
+    // 1. Ask GitHub if the token is valid
+    const res = await fetch(`https://api.github.com/repos/${ghOwner}/${ghRepo}`, {
+      headers: { 'Authorization': `token ${t}`, 'Accept': 'application/vnd.github.v3+json' }
+    });
+
+    if (!res.ok) {
+      showToast('Access Denied', 'Invalid Token.');
+      btn.textContent = originalText;
+      btn.disabled = false;
+      return;
+    }
+
+    // 2. Check if the token actually has WRITE permissions
+    const data = await res.json();
+    if (!data.permissions || !data.permissions.push) {
+      showToast('Access Denied', 'You do not have Write access to this repo.');
+      btn.textContent = originalText;
+      btn.disabled = false;
+      return;
+    }
+  } catch(e) {
+    showToast('Error', 'Network error. Could not verify.');
+    btn.textContent = originalText;
+    btn.disabled = false;
+    return;
+  }
+  
+  // 3. If GitHub says the token is real AND has write access, log them in
   ghToken = t;
-  
-  localStorage.setItem('gh_owner', ghOwner);
-  localStorage.setItem('gh_repo', ghRepo);
   sessionStorage.setItem('gh_token', ghToken);
   
   sessionAdmin = true;
-  updateAdminNav();
   renderAdmin();
-  showToast('Success', 'Connected to GitHub repository.');
+  showToast('Success', 'Signed in securely.');
 }
 
 function disconnectGitHub(){
   sessionAdmin = false;
   ghToken = '';
   sessionStorage.removeItem('gh_token');
-  updateAdminNav();
   renderAdmin();
-  showToast('Signed Out', 'Disconnected from GitHub.');
+  showToast('Signed Out', 'Disconnected.');
 }
 
 function selectAdminMD(n){
@@ -1496,12 +1510,6 @@ function showToast(label, score){
   toastTimer = setTimeout(() => t.classList.remove('show'), 4200);
 }
 
-function updateAdminNav(){
-  const btn = document.getElementById('navAdmin');
-  btn.classList.toggle('is-admin', sessionAdmin);
-  btn.textContent = sessionAdmin ? 'Admin' : 'Admin';
-}
-
 function setActiveNav(route){
   document.querySelectorAll('.nav-links a').forEach(a => {
     a.classList.toggle('active', a.dataset.route === route);
@@ -1516,6 +1524,15 @@ function showPage(id){
 function router(){
   const hash = location.hash.replace('#','') || 'home';
   const [route, param] = hash.split('/');
+  
+  // SECRET ADMIN ROUTE
+  if (route === 'admin-aadarsha0009') {
+    setActiveNav('admin');
+    showPage('page-admin');
+    renderAdmin();
+    return;
+  }
+
   setActiveNav(route);
 
   switch(route){
@@ -1527,7 +1544,6 @@ function router(){
     case 'golden-boot': showPage('page-golden-boot'); renderGoldenBoot(); break;
     case 'archive': showPage('page-archive'); renderArchive(); break;
     case 'about': showPage('page-about'); break;
-    case 'admin': showPage('page-admin'); renderAdmin(); break;
     default: showPage('page-home'); refreshHome();
   }
 }
@@ -1544,7 +1560,7 @@ function refreshAll(){
   if (location.hash.startsWith('#match/')) renderMatchPage(location.hash.split('/')[1]);
   if (location.hash === '#golden-boot') renderGoldenBoot();
   if (location.hash === '#archive') renderArchive();
-  if (location.hash === '#admin') renderAdmin();
+  if (location.hash === '#admin-aadarsha0009') renderAdmin();
 }
 
 // ================================================================
@@ -1554,11 +1570,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (ghToken) sessionAdmin = true;
   
   await loadData();
-  updateAdminNav();
   refreshHome();
   router();
 
-  document.getElementById('navAdmin').addEventListener('click', () => { location.hash = 'admin'; });
   document.getElementById('menuToggle').addEventListener('click', () => {
     document.getElementById('navLinks').classList.toggle('open');
   });
