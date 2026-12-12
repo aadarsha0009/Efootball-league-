@@ -396,6 +396,10 @@ footer{border-top:1px solid var(--line);background:var(--bg);padding:64px 0 40px
 .empty-state{padding:80px 24px;text-align:center;border:1px dashed var(--line-2);color:var(--muted);}
 .empty-state .display{font-size:48px;color:var(--muted-2);margin-bottom:12px}
 .empty-state p{max-width:420px;margin:0 auto;font-size:14px;line-height:1.6}
+
+/* UNSAVED BADGE */
+.save-badge{background:var(--red);color:var(--bg);padding:4px 10px;font-size:10px;font-weight:bold;border-radius:2px;margin-left:12px;animation:pulse 1s infinite alternate;}
+@keyframes pulse{from{opacity:1}to{opacity:0.6}}
 </style>
 </head>
 <body>
@@ -404,30 +408,20 @@ footer{border-top:1px solid var(--line);background:var(--bg);padding:64px 0 40px
 <header class="site-nav">
   <div class="wrap site-nav__inner">
     <a href="#home" class="brand" aria-label="Newton's Football League home">
-      <!-- NEWTON'S EDUCATION ACADEMY LOGO -->
       <svg class="crest" viewBox="0 0 200 240" xmlns="http://www.w3.org/2000/svg">
-        <!-- Shield Background -->
         <path d="M20 20 Q100 0 180 20 L190 120 Q190 200 100 230 Q10 200 10 120 Z" fill="#ffffff" stroke="#000000" stroke-width="6"/>
-        <!-- NEA Text (Top Red) -->
         <text x="100" y="55" font-family="Arial, sans-serif" font-weight="900" font-size="36" fill="#d12027" text-anchor="middle" letter-spacing="2">NEA</text>
-        <!-- Center Graphic (Book, Flame, Star) -->
         <circle cx="100" cy="100" r="35" fill="none" stroke="#6b7280" stroke-width="1.5"/>
         <path d="M100 65 L100 95 M100 95 C85 95 75 105 75 115 L75 120 L100 115 L125 120 L125 115 C125 105 115 95 100 95 Z" fill="#e5e7eb" stroke="#6b7280" stroke-width="1.5"/>
         <path d="M100 65 Q120 65 120 80 Q100 85 100 95" fill="none" stroke="#000" stroke-width="2"/>
         <path d="M100 65 Q80 65 80 80 Q100 85 100 95" fill="none" stroke="#000" stroke-width="2"/>
-        <!-- Star -->
         <polygon points="60,95 65,105 75,105 67,112 70,122 60,115 50,122 53,112 45,105 55,105" fill="none" stroke="#d12027" stroke-width="2"/>
-        <!-- Flame -->
         <path d="M130 95 Q140 100 135 110 Q145 115 140 120 Q150 120 145 130" fill="none" stroke="#d12027" stroke-width="2"/>
-        <!-- 20 60 -->
         <text x="60" y="155" font-family="Arial, sans-serif" font-weight="bold" font-size="24" fill="#000" text-anchor="middle">20</text>
         <text x="140" y="155" font-family="Arial, sans-serif" font-weight="bold" font-size="24" fill="#000" text-anchor="middle">60</text>
-        <!-- Center Tower -->
         <path d="M100 140 L90 180 L110 180 Z" fill="none" stroke="#d12027" stroke-width="3"/>
-        <!-- Yellow Banner -->
         <path d="M5 170 Q100 210 195 170 L195 220 Q100 250 5 220 Z" fill="#fce116" stroke="#000" stroke-width="3"/>
         <text x="100" y="195" font-family="Arial, sans-serif" font-weight="bold" font-size="12" fill="#000" text-anchor="middle" letter-spacing="1">NEWTON'S EDUCATION ACADEMY</text>
-        <!-- Nepali Text Placeholder -->
         <text x="100" y="210" font-family="Arial, sans-serif" font-weight="bold" font-size="9" fill="#d12027" text-anchor="middle">न्यूटन्स एजुकेसन एकेडेमी</text>
       </svg>
       <div class="brand__text">
@@ -675,7 +669,7 @@ footer{border-top:1px solid var(--line);background:var(--bg);padding:64px 0 40px
   <div class="page-head">
     <div class="wrap">
       <div class="label" style="color:var(--gold);margin-bottom:20px">Administration · Restricted</div>
-      <h1>Admin</h1>
+      <h1>Admin <span id="saveBadge"></span></h1>
       <p class="lede" id="adminLede">Sign in to record results, manage fixtures, and update the season record.</p>
     </div>
   </div>
@@ -742,28 +736,25 @@ footer{border-top:1px solid var(--line);background:var(--bg);padding:64px 0 40px
 </div>
 
 <script>
-/* ================================================================
-   CORE CONSTANTS & STATE
-   ================================================================ */
+// ================================================================
+// CONSTANTS & STATE
+// ================================================================
 const TEAMS = ['Aadarsha','Anbesh','Brishav','Ankit','Aaron','Suman','Kundan','Deep'];
-const STORAGE_KEY = 'nfl_season_01_v1';
-const SESSION_KEY = 'nfl_admin_session';
-const ATTEMPTS_KEY = 'nfl_login_attempts';
-const IDLE_TIMEOUT_MS = 30 * 60 * 1000;   // 30 min idle logout
-const LOCKOUT_MS = 5 * 60 * 1000;         // 5 min lockout after 5 fails
-const MAX_ATTEMPTS = 5;
+const DATA_FILE = 'data.json';
 
 let state = {
   matchdays: [],
-  adminPasswordHash: null
+  hasUnsavedChanges: false
 };
 let sessionAdmin = false;
-let idleTimer = null;
 let adminSelectedMD = 1;
+let ghOwner = localStorage.getItem('gh_owner') || '';
+let ghRepo = localStorage.getItem('gh_repo') || '';
+let ghToken = sessionStorage.getItem('gh_token') || ''; // Cleared on tab close
 
-/* ================================================================
-   FIXTURE GENERATOR (Double Round-Robin)
-   ================================================================ */
+// ================================================================
+// FIXTURE GENERATOR (Double Round-Robin)
+// ================================================================
 function generateMatchdays(){
   const n = TEAMS.length;
   const m = n - 1;
@@ -800,97 +791,83 @@ function generateMatchdays(){
   }));
 }
 
-/* ================================================================
-   STORAGE & CRYPTO
-   ================================================================ */
-async function sha256(text){
-  const enc = new TextEncoder().encode(text);
-  const buf = await crypto.subtle.digest('SHA-256', enc);
-  return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2,'0')).join('');
-}
-
-async function loadState(){
+// ================================================================
+// GITHUB API INTEGRATION
+// ================================================================
+async function loadData(){
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw){
-      const data = JSON.parse(raw);
-      if (data.matchdays && data.matchdays.length === 14){
-        state.matchdays = data.matchdays;
-        if (data.adminPasswordHash) state.adminPasswordHash = data.adminPasswordHash;
-        saveState();
-        return;
-      }
+    const res = await fetch(`./${DATA_FILE}?t=${Date.now()}`);
+    if (res.ok) {
+      const data = await res.json();
+      state.matchdays = data.matchdays;
+    } else {
+      state.matchdays = generateMatchdays();
     }
-  } catch(e){ console.warn('Load failed', e); }
-  state.matchdays = generateMatchdays();
-  state.adminPasswordHash = null;
-  saveState();
+  } catch(e) {
+    state.matchdays = generateMatchdays();
+  }
 }
 
-function saveState(){
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({
-      matchdays: state.matchdays,
-      adminPasswordHash: state.adminPasswordHash
-    }));
-  } catch(e){ console.warn('Save failed', e); }
-}
+async function saveToGitHub(){
+  if (!ghOwner || !ghRepo || !ghToken) {
+    showToast('Error', 'GitHub credentials missing.');
+    return;
+  }
 
-/* ================================================================
-   SESSION & RATE LIMITING
-   ================================================================ */
-function startSession(){
-  sessionAdmin = true;
-  try { sessionStorage.setItem(SESSION_KEY, '1'); } catch(e){}
-  resetIdleTimer();
-  updateAdminNav();
-}
-function endSession(){
-  sessionAdmin = false;
-  try { sessionStorage.removeItem(SESSION_KEY); } catch(e){}
-  clearTimeout(idleTimer);
-  updateAdminNav();
-}
-function restoreSession(){
+  const saveBtn = document.getElementById('saveBtn');
+  if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = 'Saving...'; }
+
   try {
-    if (sessionStorage.getItem(SESSION_KEY) === '1'){
-      sessionAdmin = true;
-      resetIdleTimer();
+    // 1. Get current file SHA
+    let sha = null;
+    const getRes = await fetch(`https://api.github.com/repos/${ghOwner}/${ghRepo}/contents/${DATA_FILE}`, {
+      headers: { 'Authorization': `token ${ghToken}`, 'Accept': 'application/vnd.github.v3+json' }
+    });
+    
+    if (getRes.ok) {
+      const fileData = await getRes.json();
+      sha = fileData.sha;
+    } else if (getRes.status !== 404) {
+      throw new Error('Failed to fetch file status from GitHub.');
     }
-  } catch(e){}
-}
-function resetIdleTimer(){
-  clearTimeout(idleTimer);
-  if (!sessionAdmin) return;
-  idleTimer = setTimeout(() => {
-    endSession();
-    showToast('Session Ended', 'Logged out due to inactivity.');
-    if (location.hash === '#admin') renderAdmin();
-  }, IDLE_TIMEOUT_MS);
-}
-['click','keydown','touchstart'].forEach(evt => {
-  document.addEventListener(evt, () => { if (sessionAdmin) resetIdleTimer(); }, { passive:true });
-});
 
-function getAttempts(){
-  try { return JSON.parse(sessionStorage.getItem(ATTEMPTS_KEY) || '{"count":0,"until":0}'); }
-  catch(e){ return { count:0, until:0 }; }
-}
-function recordFailedAttempt(){
-  const a = getAttempts();
-  a.count++;
-  if (a.count >= MAX_ATTEMPTS){ a.until = Date.now() + LOCKOUT_MS; a.count = 0; }
-  try { sessionStorage.setItem(ATTEMPTS_KEY, JSON.stringify(a)); } catch(e){}
-}
-function clearAttempts(){ try { sessionStorage.removeItem(ATTEMPTS_KEY); } catch(e){} }
-function lockoutRemaining(){
-  const a = getAttempts();
-  return (a.until && Date.now() < a.until) ? Math.ceil((a.until - Date.now()) / 1000) : 0;
+    // 2. Upload new data
+    const jsonStr = JSON.stringify({ matchdays: state.matchdays }, null, 2);
+    const content = btoa(unescape(encodeURIComponent(jsonStr)));
+
+    const putRes = await fetch(`https://api.github.com/repos/${ghOwner}/${ghRepo}/contents/${DATA_FILE}`, {
+      method: 'PUT',
+      headers: {
+        'Authorization': `token ${ghToken}`,
+        'Accept': 'application/vnd.github.v3+json',
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        message: 'Update league data',
+        content: content,
+        sha: sha,
+        branch: 'main'
+      })
+    });
+
+    if (putRes.ok) {
+      state.hasUnsavedChanges = false;
+      updateSaveBadge();
+      showToast('Success', 'Saved to GitHub! Site updates in ~1 minute.');
+      if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = 'Save to GitHub'; }
+    } else {
+      const err = await putRes.json();
+      throw new Error(err.message || 'GitHub rejected the save.');
+    }
+  } catch(e) {
+    showToast('Save Failed', e.message);
+    if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = 'Save to GitHub'; }
+  }
 }
 
-/* ================================================================
-   COMPUTATION
-   ================================================================ */
+// ================================================================
+// COMPUTATION
+// ================================================================
 function computeTable(){
   const stats = {};
   TEAMS.forEach(t => stats[t] = { team:t, mp:0, w:0, d:0, l:0, gf:0, ga:0, gd:0, pts:0, form:[] });
@@ -957,17 +934,21 @@ function getTotalFixtures(){
   return state.matchdays.reduce((n, md) => n + md.fixtures.length, 0);
 }
 
-/* ================================================================
-   HELPERS
-   ================================================================ */
+// ================================================================
+// HELPERS
+// ================================================================
 function esc(s){ return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function gdClass(gd){ return gd > 0 ? 'gd-pos' : gd < 0 ? 'gd-neg' : 'gd-zero'; }
 function gdFormat(gd){ return gd > 0 ? `+${gd}` : `${gd}`; }
 function formatScore(s){ return s === null || s === undefined ? '–' : s; }
+function updateSaveBadge(){
+  const el = document.getElementById('saveBadge');
+  if (el) el.innerHTML = state.hasUnsavedChanges ? '<span class="save-badge">UNSAVED</span>' : '';
+}
 
-/* ================================================================
-   RENDER: HOME
-   ================================================================ */
+// ================================================================
+// RENDER FUNCTIONS
+// ================================================================
 function renderHeroStrip(){
   const mdNum = getCurrentMatchday();
   const md = state.matchdays[mdNum - 1];
@@ -1004,18 +985,13 @@ function renderHomeLeader(){
   if (played === 0){
     titleEl.textContent = 'Where the season begins';
     ledeEl.innerHTML = 'The fixture list is drawn. The table is blank. <strong>Every point is still up for grabs.</strong> Follow the standings as fourteen matchdays unfold across the season.';
-    el.innerHTML = `
-      <div class="empty-leader">
-        <div class="display">Awaiting Kickoff</div>
-        <p>Season 01 is about to begin. The first results will shape the table — and the story of the title race — from matchday one.</p>
-      </div>`;
+    el.innerHTML = `<div class="empty-leader"><div class="display">Awaiting Kickoff</div><p>Season 01 is about to begin. The first results will shape the table — and the story of the title race — from matchday one.</p></div>`;
     return;
   }
 
   const leader = table[0];
   titleEl.textContent = 'The team to catch';
   ledeEl.innerHTML = `Eight clubs are chasing the same prize. <strong>${esc(leader.team)}</strong> currently lead the way — but in a double round-robin, nothing is decided until the final whistle of matchday fourteen.`;
-
   const form = leader.form.slice(-5);
   const formHtml = form.map(r => `<span class="form-pip ${r.toLowerCase()}">${r}</span>`).join('');
 
@@ -1030,10 +1006,7 @@ function renderHomeLeader(){
         <div class="leader__stat"><div class="v num">${gdFormat(leader.gd)}</div><div class="k">Goal Diff</div></div>
         <div class="leader__stat"><div class="v num">${leader.gf}</div><div class="k">Goals For</div></div>
       </div>
-      <div class="leader__form">
-        <span class="label">Form</span>
-        ${formHtml}
-      </div>
+      <div class="leader__form"><span class="label">Form</span>${formHtml}</div>
     </div>`;
 }
 
@@ -1041,25 +1014,14 @@ function standingsHTML(table, limit){
   const rows = limit ? table.slice(0, limit) : table;
   return `
     <table class="standings">
-      <thead>
-        <tr>
-          <th class="col-pos">Pos</th>
-          <th class="col-team">Club</th>
-          <th>MP</th><th>W</th><th>D</th><th>L</th>
-          <th>GF</th><th>GA</th><th>GD</th><th>PTS</th>
-        </tr>
-      </thead>
+      <thead><tr><th class="col-pos">Pos</th><th class="col-team">Club</th><th>MP</th><th>W</th><th>D</th><th>L</th><th>GF</th><th>GA</th><th>GD</th><th>PTS</th></tr></thead>
       <tbody>
         ${rows.map((r, i) => `
           <tr class="${i === 0 ? 'first' : ''}">
             <td class="col-pos">${String(i+1).padStart(2,'0')}</td>
             <td class="col-team">${esc(r.team)}</td>
-            <td class="num">${r.mp}</td>
-            <td class="num">${r.w}</td>
-            <td class="num">${r.d}</td>
-            <td class="num">${r.l}</td>
-            <td class="num">${r.gf}</td>
-            <td class="num">${r.ga}</td>
+            <td class="num">${r.mp}</td><td class="num">${r.w}</td><td class="num">${r.d}</td><td class="num">${r.l}</td>
+            <td class="num">${r.gf}</td><td class="num">${r.ga}</td>
             <td class="num ${gdClass(r.gd)}">${gdFormat(r.gd)}</td>
             <td class="num col-pts">${r.pts}</td>
           </tr>`).join('')}
@@ -1068,12 +1030,8 @@ function standingsHTML(table, limit){
 }
 
 function renderHomeTable(){
-  const el = document.getElementById('homeTable');
-  el.innerHTML = standingsHTML(computeTable(), 4) + `
-    <div class="table-legend">
-      <div class="champ">League leader</div>
-      <a href="#table" style="color:var(--gold)">View full table →</a>
-    </div>`;
+  document.getElementById('homeTable').innerHTML = standingsHTML(computeTable(), 4) + `
+    <div class="table-legend"><div class="champ">League leader</div><a href="#table" style="color:var(--gold)">View full table →</a></div>`;
 }
 
 function resultRowHTML(f){
@@ -1084,9 +1042,7 @@ function resultRowHTML(f){
   return `
     <a class="result-row ${isForfeit?'forfeit':''}" href="#match/${f.id}">
       <div class="result-row__team home ${homeWin?'winner':''}">${esc(f.home)}</div>
-      <div class="result-row__score num">
-        ${formatScore(f.homeScore)}<span class="sep">—</span>${formatScore(f.awayScore)}
-      </div>
+      <div class="result-row__score num">${formatScore(f.homeScore)}<span class="sep">—</span>${formatScore(f.awayScore)}</div>
       <div class="result-row__team away ${awayWin?'winner':''}">${esc(f.away)}</div>
       <div class="result-row__status ft">${status} · MD${String(f.matchday).padStart(2,'0')}</div>
     </a>`;
@@ -1142,22 +1098,14 @@ function renderHomeProgress(){
 
   el.innerHTML = `
     <div class="progress__head">
-      <div>
-        <div class="progress__label">Matchdays Completed</div>
-        <div class="progress__value num">${done}<span>/ ${total}</span></div>
-      </div>
+      <div><div class="progress__label">Matchdays Completed</div><div class="progress__value num">${done}<span>/ ${total}</span></div></div>
       <div class="progress__label">Season Progress · ${pct}%</div>
     </div>
     <div class="progress__track"><div class="progress__fill" style="width:${pct}%"></div></div>
     <div class="progress__marks">${marks}</div>`;
 }
 
-/* ================================================================
-   RENDER: OTHER PAGES
-   ================================================================ */
-function renderFullTable(){
-  document.getElementById('fullTable').innerHTML = standingsHTML(computeTable(), null);
-}
+function renderFullTable(){ document.getElementById('fullTable').innerHTML = standingsHTML(computeTable(), null); }
 
 function renderFixturesPage(){
   const el = document.getElementById('fixturesContainer');
@@ -1167,19 +1115,14 @@ function renderFixturesPage(){
       return `
         <a class="result-row" href="#match/${f.id}">
           <div class="result-row__team home ${played && f.homeScore > f.awayScore ? 'winner' : ''}">${esc(f.home)}</div>
-          <div class="result-row__score num" style="${played?'':'color:var(--muted)'}">
-            ${played ? `${formatScore(f.homeScore)}<span class="sep">—</span>${formatScore(f.awayScore)}` : 'vs'}
-          </div>
+          <div class="result-row__score num" style="${played?'':'color:var(--muted)'}">${played ? `${formatScore(f.homeScore)}<span class="sep">—</span>${formatScore(f.awayScore)}` : 'vs'}</div>
           <div class="result-row__team away ${played && f.awayScore > f.homeScore ? 'winner' : ''}">${esc(f.away)}</div>
           <div class="result-row__status ${played?'ft':''}">${played ? (f.status === 'forfeit' ? 'Forfeit' : 'FT') : 'Upcoming'}</div>
         </a>`;
     }).join('');
     return `
       <div class="matchday-block">
-        <div class="matchday-head">
-          <div class="matchday-head__num">Matchday ${String(md.number).padStart(2,'0')}</div>
-          <div class="matchday-head__meta">Season 01</div>
-        </div>
+        <div class="matchday-head"><div class="matchday-head__num">Matchday ${String(md.number).padStart(2,'0')}</div><div class="matchday-head__meta">Season 01</div></div>
         <div style="border:1px solid var(--line-2);border-top:none;background:var(--bg-2)">${rows}</div>
       </div>`;
   }).join('');
@@ -1199,13 +1142,8 @@ function renderResultsPage(){
   }
   el.innerHTML = keys.reverse().map(num => `
     <div class="matchday-block">
-      <div class="matchday-head">
-        <div class="matchday-head__num">Matchday ${String(num).padStart(2,'0')}</div>
-        <div class="matchday-head__meta">${groups[num].length} fixture${groups[num].length>1?'s':''} played</div>
-      </div>
-      <div style="border:1px solid var(--line-2);border-top:none;background:var(--bg-2)">
-        ${groups[num].map(f => resultRowHTML(f)).join('')}
-      </div>
+      <div class="matchday-head"><div class="matchday-head__num">Matchday ${String(num).padStart(2,'0')}</div><div class="matchday-head__meta">${groups[num].length} fixture${groups[num].length>1?'s':''} played</div></div>
+      <div style="border:1px solid var(--line-2);border-top:none;background:var(--bg-2)">${groups[num].map(f => resultRowHTML(f)).join('')}</div>
     </div>`).join('');
 }
 
@@ -1236,15 +1174,12 @@ function renderMatchPage(matchId){
   const scorersCol = (goalsArr, teamName) => `
     <div class="scorers-col">
       <h4>${esc(teamName)}</h4>
-      ${goalsArr.length === 0
-        ? `<div class="no-scorers">No goalscorers recorded.</div>`
-        : goalsArr.map(g => `
+      ${goalsArr.length === 0 ? `<div class="no-scorers">No goalscorers recorded.</div>` : goalsArr.map(g => `
           <div class="scorer-item">
             <span class="scorer-item__icon">⚽</span>
             <span class="scorer-item__name">${esc(g.player || '—')}</span>
             <span class="scorer-item__min num">${g.minute ? esc(g.minute)+"'" : ''}</span>
-          </div>`).join('')
-      }
+          </div>`).join('')}
     </div>`;
 
   el.innerHTML = `
@@ -1256,21 +1191,11 @@ function renderMatchPage(matchId){
           <div class="match-hero__status ${statusClass}">${statusLabel}</div>
         </div>
         <div class="match-hero__score">
-          <div class="match-hero__team">
-            <div class="match-hero__team-name" style="${homeWin?'color:var(--gold)':''}">${esc(match.home)}</div>
-            <div class="match-hero__team-tag">Home</div>
-          </div>
+          <div class="match-hero__team"><div class="match-hero__team-name" style="${homeWin?'color:var(--gold)':''}">${esc(match.home)}</div><div class="match-hero__team-tag">Home</div></div>
           <div class="match-hero__scores num">
-            ${played ? `
-              <span class="${homeWin?'score-win':''}">${match.homeScore}</span>
-              <span class="sep">—</span>
-              <span class="${awayWin?'score-win':''}">${match.awayScore}</span>
-            ` : `<span style="font-size:.5em;color:var(--muted);font-family:var(--font-body);font-weight:300;letter-spacing:.2em">VS</span>`}
+            ${played ? `<span class="${homeWin?'score-win':''}">${match.homeScore}</span><span class="sep">—</span><span class="${awayWin?'score-win':''}">${match.awayScore}</span>` : `<span style="font-size:.5em;color:var(--muted);font-family:var(--font-body);font-weight:300;letter-spacing:.2em">VS</span>`}
           </div>
-          <div class="match-hero__team">
-            <div class="match-hero__team-name" style="${awayWin?'color:var(--gold)':''}">${esc(match.away)}</div>
-            <div class="match-hero__team-tag">Away</div>
-          </div>
+          <div class="match-hero__team"><div class="match-hero__team-name" style="${awayWin?'color:var(--gold)':''}">${esc(match.away)}</div><div class="match-hero__team-tag">Away</div></div>
         </div>
         <div class="match-hero__footer">
           <div class="display">${isFinal ? 'Full Time' : isForfeit ? 'Forfeit' : 'To Be Played'}</div>
@@ -1278,12 +1203,7 @@ function renderMatchPage(matchId){
         </div>
       </div>
     </div>
-    <div class="wrap" style="padding-top:64px;padding-bottom:112px">
-      <div class="scorers-grid">
-        ${scorersCol(homeGoals, match.home)}
-        ${scorersCol(awayGoals, match.away)}
-      </div>
-    </div>`;
+    <div class="wrap" style="padding-top:64px;padding-bottom:112px"><div class="scorers-grid">${scorersCol(homeGoals, match.home)}${scorersCol(awayGoals, match.away)}</div></div>`;
 }
 
 function renderGoldenBoot(){
@@ -1296,33 +1216,13 @@ function renderGoldenBoot(){
   const leader = scorers[0];
   el.innerHTML = `
     <div class="boot-hero">
-      <div class="boot-hero__visual">
-        <div class="num-big">${leader.goals}</div>
-        <div class="label-bot">Leading Goalscorer</div>
-      </div>
-      <div class="boot-hero__info">
-        <div class="label" style="color:var(--gold);margin-bottom:16px">Golden Boot Leader</div>
-        <div class="player">${esc(leader.player)}</div>
-        <div class="team-name">${esc(leader.team)}</div>
-      </div>
+      <div class="boot-hero__visual"><div class="num-big">${leader.goals}</div><div class="label-bot">Leading Goalscorer</div></div>
+      <div class="boot-hero__info"><div class="label" style="color:var(--gold);margin-bottom:16px">Golden Boot Leader</div><div class="player">${esc(leader.player)}</div><div class="team-name">${esc(leader.team)}</div></div>
     </div>
     <table class="boot-table">
-      <thead>
-        <tr>
-          <th style="width:60px">Rank</th>
-          <th>Player</th>
-          <th>Club</th>
-          <th class="c-goals">Goals</th>
-        </tr>
-      </thead>
+      <thead><tr><th style="width:60px">Rank</th><th>Player</th><th>Club</th><th class="c-goals">Goals</th></tr></thead>
       <tbody>
-        ${scorers.map((s, i) => `
-          <tr class="${i===0?'rank-1':''}">
-            <td class="rank">${String(i+1).padStart(2,'0')}</td>
-            <td class="player">${esc(s.player)}</td>
-            <td>${esc(s.team)}</td>
-            <td class="goals num">${s.goals}</td>
-          </tr>`).join('')}
+        ${scorers.map((s, i) => `<tr class="${i===0?'rank-1':''}"><td class="rank">${String(i+1).padStart(2,'0')}</td><td class="player">${esc(s.player)}</td><td>${esc(s.team)}</td><td class="goals num">${s.goals}</td></tr>`).join('')}
       </tbody>
     </table>`;
 }
@@ -1338,75 +1238,53 @@ function renderArchive(){
       <div style="position:absolute;top:0;left:0;right:0;height:2px;background:linear-gradient(90deg,var(--gold),transparent)"></div>
       <div class="label" style="color:var(--gold);margin-bottom:16px">Season 01 · 2025–26</div>
       <h2 class="display" style="font-size:clamp(40px,6vw,72px);margin-bottom:32px">${leader ? esc(leader.team) : 'Season in Progress'}</h2>
-      ${leader ? `
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:32px;max-width:640px">
+      ${leader ? `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:32px;max-width:640px">
           <div><div class="label">Points</div><div class="display" style="font-size:44px;color:var(--gold)">${leader.pts}</div></div>
           <div><div class="label">Wins</div><div class="display" style="font-size:44px">${leader.w}</div></div>
           <div><div class="label">Goal Diff</div><div class="display" style="font-size:44px">${gdFormat(leader.gd)}</div></div>
           <div><div class="label">Played</div><div class="display" style="font-size:44px">${played}/56</div></div>
-        </div>
-      ` : `<p style="color:var(--muted);max-width:520px;font-size:15px;line-height:1.7">The season is underway. The archive will record the final standings, top scorer and champion once matchday fourteen is complete.</p>`}
+        </div>` : `<p style="color:var(--muted);max-width:520px;font-size:15px;line-height:1.7">The season is underway. The archive will record the final standings, top scorer and champion once matchday fourteen is complete.</p>`}
     </div>
     <div style="margin-top:56px;padding:32px;border:1px dashed var(--line-2);text-align:center;color:var(--muted)">
-      <div class="label" style="margin-bottom:8px">Future Seasons</div>
-      <p style="font-size:13px">Season 01 is in progress. Completed seasons will be archived here.</p>
+      <div class="label" style="margin-bottom:8px">Future Seasons</div><p style="font-size:13px">Season 01 is in progress. Completed seasons will be archived here.</p>
     </div>`;
 }
 
-/* ================================================================
-   RENDER: ADMIN (SECURED)
-   ================================================================ */
+// ================================================================
+// ADMIN UI & AUTH
+// ================================================================
 function renderAdmin(){
   const el = document.getElementById('adminContainer');
   const lede = document.getElementById('adminLede');
 
-  // STATE 1: No password set (First run)
-  if (!state.adminPasswordHash){
-    lede.innerHTML = 'Welcome, administrator. Before you can manage the season, <em>set your password — this is a one-time action.</em>';
-    el.innerHTML = `
-      <div class="admin-panel" style="max-width:560px">
-        <div class="admin-panel__head"><h3>Set Administrator Password</h3></div>
-        <div style="padding:32px">
-          <p style="color:var(--muted);font-size:13px;margin-bottom:24px;line-height:1.7">
-            Only you will be able to record results, edit fixtures, or manage the season. Your password is stored as a <strong style="color:var(--ink)">SHA-256 hash</strong>. If you forget it, you lose access.
-          </p>
-          <label style="display:block;font-size:10px;letter-spacing:.2em;text-transform:uppercase;color:var(--muted);margin-bottom:8px">New password (min 8 characters)</label>
-          <input id="setupPassword" type="password" class="admin-input" style="margin-bottom:16px" autocomplete="new-password">
-          <label style="display:block;font-size:10px;letter-spacing:.2em;text-transform:uppercase;color:var(--muted);margin-bottom:8px">Confirm password</label>
-          <input id="setupConfirm" type="password" class="admin-input" style="margin-bottom:20px" autocomplete="new-password">
-          <div id="setupErr" style="color:var(--red);font-size:12px;margin-bottom:16px;display:none"></div>
-          <button id="setupBtn" class="admin-btn" onclick="submitSetup()">Save Password</button>
-        </div>
-      </div>`;
-    setTimeout(() => document.getElementById('setupPassword')?.focus(), 60);
-    return;
-  }
-
-  // STATE 2: Locked (Needs login)
   if (!sessionAdmin){
-    const lockSec = lockoutRemaining();
-    lede.innerHTML = 'Administrator access only. <em>All other visitors have read-only access to every page.</em>';
+    lede.innerHTML = 'Administrator access only. <em>All other visitors have read-only access.</em>';
     el.innerHTML = `
       <div class="admin-panel" style="max-width:480px">
-        <div class="admin-panel__head"><h3>Administrator Sign In</h3></div>
+        <div class="admin-panel__head"><h3>Connect to GitHub</h3></div>
         <div style="padding:32px">
           <p style="color:var(--muted);font-size:13px;margin-bottom:24px;line-height:1.7">
-            Enter your password to record results and manage the season.
-            ${lockSec ? `<br><span style="color:var(--red)">Locked out — try again in ${lockSec}s.</span>` : ''}
+            Enter your GitHub details to manage the league. You can generate a token in GitHub Settings > Developer Settings > Fine-grained tokens. Give it <strong>Read and write</strong> access to Contents for this repo.
           </p>
-          <label style="display:block;font-size:10px;letter-spacing:.2em;text-transform:uppercase;color:var(--muted);margin-bottom:8px">Password</label>
-          <input id="loginPassword" type="password" class="admin-input" style="margin-bottom:16px" autocomplete="current-password" ${lockSec?'disabled':''}>
-          <div id="loginErr" style="color:var(--red);font-size:12px;margin-bottom:16px;display:none"></div>
-          <button id="loginBtn" class="admin-btn" onclick="submitLogin()" ${lockSec?'disabled':''}>Sign In</button>
+          <label style="display:block;font-size:10px;letter-spacing:.2em;text-transform:uppercase;color:var(--muted);margin-bottom:8px">GitHub Username</label>
+          <input id="ghOwnerInput" type="text" class="admin-input" style="margin-bottom:16px" value="${esc(ghOwner)}" placeholder="e.g. johndoe">
+          
+          <label style="display:block;font-size:10px;letter-spacing:.2em;text-transform:uppercase;color:var(--muted);margin-bottom:8px">Repository Name</label>
+          <input id="ghRepoInput" type="text" class="admin-input" style="margin-bottom:16px" value="${esc(ghRepo)}" placeholder="e.g. newton-league">
+          
+          <label style="display:block;font-size:10px;letter-spacing:.2em;text-transform:uppercase;color:var(--muted);margin-bottom:8px">Personal Access Token</label>
+          <input id="ghTokenInput" type="password" class="admin-input" style="margin-bottom:24px" value="${esc(ghToken)}" placeholder="github_pat_...">
+          
+          <button class="admin-btn" onclick="connectGitHub()">Connect & Sign In</button>
         </div>
       </div>`;
-    setTimeout(() => document.getElementById('loginPassword')?.focus(), 60);
     return;
   }
 
-  // STATE 3: Logged in
-  lede.innerHTML = 'You are signed in. Every change saves instantly and updates every table, result and Golden Boot board in real time.';
+  lede.innerHTML = 'You are signed in. Changes are local until you click <strong>Save to GitHub</strong>.';
   const md = state.matchdays[adminSelectedMD - 1];
+  if (!md) return;
+  
   const tabs = state.matchdays.map(m => {
     const hasResults = m.fixtures.some(f => f.status !== 'scheduled');
     return `<button class="admin-md-tab ${m.number===adminSelectedMD?'active':''} ${hasResults?'has-results':''}" onclick="selectAdminMD(${m.number})">MD${String(m.number).padStart(2,'0')}</button>`;
@@ -1418,13 +1296,14 @@ function renderAdmin(){
       <div class="admin-panel__head">
         <h3>Matchday ${String(adminSelectedMD).padStart(2,'0')}</h3>
         <div style="display:flex;gap:8px">
-          <button class="admin-btn secondary" onclick="openChangePassword()">Change Password</button>
-          <button class="admin-btn secondary" onclick="logout()">Sign Out</button>
+          <button id="saveBtn" class="admin-btn" onclick="saveToGitHub()" ${!state.hasUnsavedChanges ? 'disabled style="opacity:0.5"' : ''}>Save to GitHub</button>
+          <button class="admin-btn secondary" onclick="disconnectGitHub()">Sign Out</button>
         </div>
       </div>
       <div class="admin-md-tabs">${tabs}</div>
       <div class="admin-fixtures">${fixtures}</div>
     </div>`;
+  updateSaveBadge();
 }
 
 function adminFixtureHTML(f){
@@ -1476,74 +1355,37 @@ function adminGoalRowHTML(f, g, i){
     </div>`;
 }
 
-/* ================================================================
-   ADMIN ACTIONS
-   ================================================================ */
-async function submitSetup(){
-  const pw = document.getElementById('setupPassword').value;
-  const cf = document.getElementById('setupConfirm').value;
-  const err = document.getElementById('setupErr');
-  const btn = document.getElementById('setupBtn');
-  err.style.display = 'none';
-
-  if (pw.length < 8){ err.textContent = 'Password must be at least 8 characters.'; err.style.display = 'block'; return; }
-  if (pw !== cf){ err.textContent = 'Passwords do not match.'; err.style.display = 'block'; return; }
-
-  btn.disabled = true; btn.textContent = 'Saving…';
-  state.adminPasswordHash = await sha256(pw);
-  saveState();
-  startSession();
+// ================================================================
+// ADMIN ACTIONS
+// ================================================================
+function connectGitHub(){
+  const o = document.getElementById('ghOwnerInput').value.trim();
+  const r = document.getElementById('ghRepoInput').value.trim();
+  const t = document.getElementById('ghTokenInput').value.trim();
+  
+  if (!o || !r || !t) { showToast('Error', 'All fields are required.'); return; }
+  
+  ghOwner = o;
+  ghRepo = r;
+  ghToken = t;
+  
+  localStorage.setItem('gh_owner', ghOwner);
+  localStorage.setItem('gh_repo', ghRepo);
+  sessionStorage.setItem('gh_token', ghToken);
+  
+  sessionAdmin = true;
+  updateAdminNav();
   renderAdmin();
-  showToast('Administrator Ready', 'Your password has been set.');
+  showToast('Success', 'Connected to GitHub repository.');
 }
 
-async function submitLogin(){
-  if (lockoutRemaining() > 0) return;
-  const pwEl = document.getElementById('loginPassword');
-  const err = document.getElementById('loginErr');
-  const btn = document.getElementById('loginBtn');
-  const pw = pwEl.value;
-  err.style.display = 'none';
-
-  btn.disabled = true; btn.textContent = 'Checking…';
-  const hash = await sha256(pw);
-
-  if (hash === state.adminPasswordHash){
-    clearAttempts();
-    startSession();
-    renderAdmin();
-    if (location.hash !== '#admin') location.hash = 'admin';
-  } else {
-    recordFailedAttempt();
-    err.textContent = lockoutRemaining() > 0 ? `Too many attempts. Locked for ${lockoutRemaining()}s.` : 'Incorrect password. Try again.';
-    err.style.display = 'block';
-    pwEl.value = '';
-    pwEl.focus();
-    btn.disabled = false; btn.textContent = 'Sign In';
-  }
-}
-
-function logout(){
-  endSession();
+function disconnectGitHub(){
+  sessionAdmin = false;
+  ghToken = '';
+  sessionStorage.removeItem('gh_token');
+  updateAdminNav();
   renderAdmin();
-  showToast('Signed Out', 'Administrator access has been closed.');
-}
-
-async function openChangePassword(){
-  const current = prompt('Enter your CURRENT password to change it:');
-  if (current === null) return;
-  if (await sha256(current) !== state.adminPasswordHash){
-    showToast('Change Failed', 'Current password is incorrect.');
-    return;
-  }
-  const next = prompt('Enter a NEW password (min 8 characters):');
-  if (next === null) return;
-  if (next.length < 8){ showToast('Change Failed', 'Password must be at least 8 characters.'); return; }
-  const confirm = prompt('Confirm the NEW password:');
-  if (confirm !== next){ showToast('Change Failed', 'Passwords do not match.'); return; }
-  state.adminPasswordHash = await sha256(next);
-  saveState();
-  showToast('Password Updated', 'Your new password is active.');
+  showToast('Signed Out', 'Disconnected from GitHub.');
 }
 
 function selectAdminMD(n){
@@ -1559,6 +1401,13 @@ function findFixture(id){
   return null;
 }
 
+function markUnsaved(){
+  state.hasUnsavedChanges = true;
+  updateSaveBadge();
+  const btn = document.getElementById('saveBtn');
+  if (btn) { btn.disabled = false; btn.style.opacity = '1'; }
+}
+
 function updateScore(id, field, value){
   const f = findFixture(id);
   if (!f) return;
@@ -1566,7 +1415,7 @@ function updateScore(id, field, value){
   if (f.status === 'scheduled' && f.homeScore !== null && f.awayScore !== null){
     f.status = 'final';
   }
-  saveState();
+  markUnsaved();
   refreshAll();
   maybeToast(f);
 }
@@ -1582,7 +1431,7 @@ function updateStatus(id, status){
     if (f.homeScore === null) f.homeScore = f.forfeit === 'home' ? 0 : 3;
     if (f.awayScore === null) f.awayScore = f.forfeit === 'home' ? 3 : 0;
   }
-  saveState();
+  markUnsaved();
   renderAdmin();
   refreshAll();
   if (status !== 'scheduled') maybeToast(f);
@@ -1596,7 +1445,7 @@ function updateForfeit(id, side){
     if (side === 'home'){ f.homeScore = 0; f.awayScore = 3; }
     else { f.homeScore = 3; f.awayScore = 0; }
   }
-  saveState();
+  markUnsaved();
   refreshAll();
 }
 
@@ -1605,7 +1454,7 @@ function addGoal(id){
   if (!f) return;
   f.goals = f.goals || [];
   f.goals.push({ team:'home', player:'', minute:'' });
-  saveState();
+  markUnsaved();
   renderAdmin();
 }
 
@@ -1613,7 +1462,7 @@ function updateGoal(id, idx, field, value){
   const f = findFixture(id);
   if (!f || !f.goals || !f.goals[idx]) return;
   f.goals[idx][field] = value;
-  saveState();
+  markUnsaved();
   refreshAll();
 }
 
@@ -1621,14 +1470,14 @@ function removeGoal(id, idx){
   const f = findFixture(id);
   if (!f || !f.goals) return;
   f.goals.splice(idx, 1);
-  saveState();
+  markUnsaved();
   renderAdmin();
   refreshAll();
 }
 
-/* ================================================================
-   UTILITIES & ROUTER
-   ================================================================ */
+// ================================================================
+// UTILITIES & ROUTER
+// ================================================================
 function maybeToast(f){
   if (f.status !== 'final' && f.status !== 'forfeit') return;
   showToast(
@@ -1650,7 +1499,7 @@ function showToast(label, score){
 function updateAdminNav(){
   const btn = document.getElementById('navAdmin');
   btn.classList.toggle('is-admin', sessionAdmin);
-  btn.textContent = sessionAdmin ? 'Signed In' : 'Admin';
+  btn.textContent = sessionAdmin ? 'Admin' : 'Admin';
 }
 
 function setActiveNav(route){
@@ -1684,12 +1533,8 @@ function router(){
 }
 
 function refreshHome(){
-  renderHeroStrip();
-  renderHomeLeader();
-  renderHomeTable();
-  renderHomeResults();
-  renderHomeUpcoming();
-  renderHomeProgress();
+  renderHeroStrip(); renderHomeLeader(); renderHomeTable();
+  renderHomeResults(); renderHomeUpcoming(); renderHomeProgress();
 }
 function refreshAll(){
   refreshHome();
@@ -1702,32 +1547,31 @@ function refreshAll(){
   if (location.hash === '#admin') renderAdmin();
 }
 
+// ================================================================
+// INIT
+// ================================================================
 document.addEventListener('DOMContentLoaded', async () => {
-  await loadState();
-  restoreSession();
+  if (ghToken) sessionAdmin = true;
+  
+  await loadData();
   updateAdminNav();
   refreshHome();
   router();
 
-  document.getElementById('navAdmin').addEventListener('click', () => {
-    location.hash = 'admin';
-  });
+  document.getElementById('navAdmin').addEventListener('click', () => { location.hash = 'admin'; });
   document.getElementById('menuToggle').addEventListener('click', () => {
     document.getElementById('navLinks').classList.toggle('open');
   });
   document.querySelectorAll('.nav-links a').forEach(a => {
-    a.addEventListener('click', () => {
-      document.getElementById('navLinks').classList.remove('open');
-    });
+    a.addEventListener('click', () => { document.getElementById('navLinks').classList.remove('open'); });
   });
   window.addEventListener('hashchange', router);
 });
 
 // Exports for inline handlers
-window.submitSetup = submitSetup;
-window.submitLogin = submitLogin;
-window.logout = logout;
-window.openChangePassword = openChangePassword;
+window.connectGitHub = connectGitHub;
+window.disconnectGitHub = disconnectGitHub;
+window.saveToGitHub = saveToGitHub;
 window.selectAdminMD = selectAdminMD;
 window.updateScore = updateScore;
 window.updateStatus = updateStatus;
